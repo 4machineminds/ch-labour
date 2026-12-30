@@ -1,6 +1,7 @@
 // Paste your two Supabase values here. Never use the secret or service_role key.
-const SUPABASE_URL = 'YOUR_PROJECT_URL';
-const SUPABASE_KEY = 'YOUR_PUBLISHABLE_KEY';
+const SUPABASE_URL = 'https://utzqnbmnuvyurtnzkppx.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_S8xc71lu2vBOrXL_dfNZFQ_0-OzwAcC';
+
 
 const shell = document.querySelector('.shell');
 let sb, version = 0, saved = '', queue = Promise.resolve();
