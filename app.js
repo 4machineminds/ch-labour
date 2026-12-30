@@ -1,0 +1,84 @@
+const KEY='labour-register-v1',CATS=['Mistry','Mazdoor','Helper'];
+let db={workers:[],projects:[],att:{},pays:[],closed:{},log:[]};
+const $=i=>document.getElementById(i),say=t=>$('msg').textContent=t;
+try{const s=localStorage.getItem(KEY);if(s)db=JSON.parse(s)}catch(e){setTimeout(()=>say('Saved data could not be loaded.'))}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){say('Could not save in this browser. Copy a backup from Home.')}};
+const iso=d=>d.toISOString().slice(0,10),day=s=>new Date(s+'T00:00:00Z'),add=(s,n)=>{const d=day(s);d.setUTCDate(d.getUTCDate()+n);return iso(d)};
+const n=new Date(),today=iso(new Date(Date.UTC(n.getFullYear(),n.getMonth(),n.getDate())));
+const weekOf=s=>add(s,-((day(s).getUTCDay()+1)%7)),days=w=>[0,1,2,3,4,5].map(i=>add(w,i));
+const rs=x=>'Rs. '+x.toLocaleString('en-PK'),esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const W=i=>db.workers.find(w=>w.id===i),P=i=>db.projects.find(p=>p.id===i);
+let from=add(today,-29),to=today;
+function range(){const o={};for(const d in db.att)if(d>=from&&d<=to)for(const[i,m]of Object.entries(db.att[d])){const r=o[i]||(o[i]={n:0,pay:0});r.n++;r.pay+=m.rate}
+ return `<h2>Wages between any two dates</h2><div class="row"><label>From <input type="date" id="from" value="${from}"></label><label>To <input type="date" id="to" value="${to}"></label></div><p>Total earned: <b>${rs(Object.values(o).reduce((t,r)=>t+r.pay,0))}</b></p>`+table(['Worker','Days present','Wages earned'],Object.entries(o).map(([i,r])=>`<tr><td>${esc(W(+i).name)}</td><td>${r.n}</td><td>${rs(r.pay)}</td></tr>`))}
+let tab='Home',date=today,proj='',week=weekOf(today),q='',cat='',armed='';
+const table=(h,r)=>`<div class="scroll"><table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${r.join('')||`<tr><td colspan="${h.length}" class="mute">Nothing here yet.</td></tr>`}</table></div>`;
+const stats=a=>`<div class="stats">${a.map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')}</div>`;
+const opts=(a,v)=>a.map(([k,l])=>`<option value="${k}" ${k===v?'selected':''}>${l}</option>`).join('');
+function payroll(wk){return db.workers.map(w=>{
+ const marks=days(wk).map(d=>(db.att[d]||{})[w.id]);const got=marks.filter(Boolean);
+ const wage=got.reduce((s,m)=>s+m.rate,0);
+ const sum=t=>db.pays.filter(p=>p.w===w.id&&p.week===wk&&p.type===t).reduce((s,p)=>s+p.amt,0);
+ const advance=sum('Advance'),paid=sum('Wage');
+ return{w,marks,present:got.length,absent:days(wk).filter(d=>d<=today).length-got.length,wage,advance,paid,due:wage-advance-paid}
+}).filter(r=>r.w.active||r.present||r.advance||r.paid)}
+const owed=()=>db.workers.reduce((s,w)=>{let t=0;for(const d in db.att){const m=db.att[d][w.id];if(m)t+=m.rate}db.pays.forEach(p=>{if(p.w===w.id)t-=p.amt});return s+Math.max(t,0)},0);
+const ring=(label,v,max,text,sub)=>{const p=max?Math.min(100,Math.round(v/max*100)):0;return `<div class="ring"><div class="donut" style="--p:${p}" role="img" aria-label="${label}: ${p}%"><span>${text}</span></div><b>${label}</b><small class="mute">${sub}</small></div>`};
+const audit=x=>{(db.audit||(db.audit=[])).push({t:Date.now(),x});db.audit=db.audit.slice(-2000)};
+let aq='';
+const auditRows=()=>table(['Date and time','What happened'],(db.audit||[]).filter(e=>e.x.toLowerCase().includes(aq.toLowerCase())).reverse().map(e=>`<tr><td>${new Date(e.t).toLocaleString()}</td><td>${esc(e.x)}</td></tr>`));
+const views={
+Home(){const bars=(o,f)=>{const m=Math.max(1,...o.map(x=>x[1]));return o.map(([k,v])=>`<div class="bar"><span>${k}<b>${f(v)}</b></span><div class="track"><i style="width:${v/m*100}%"></i></div></div>`).join('')||'<p class="mute">Nothing yet.</p>'};const t=db.att[today]||{},here=Object.keys(t).length,act=db.workers.filter(w=>w.active).length;
+ return `<div class="row"><button class="on" data-a="tab" data-i="Projects">Mark attendance</button><button data-a="tab" data-i="Labour">Add labour</button><button data-a="tab" data-i="Projects">Create project</button></div>`+(()=>{const r=payroll(weekOf(today)),wage=r.reduce((a,x)=>a+x.wage,0),done=r.reduce((a,x)=>a+Math.min(x.wage,x.advance+x.paid),0),ap=db.projects.filter(p=>p.status==='Active').length;return `<div class="rings">${ring('Attendance today',here,act,here+'/'+act,day(today).getUTCDay()===5?'Friday off':'workers present')}${ring('Week wages paid',done,wage,(wage?Math.round(done/wage*100):0)+'%',rs(done)+' of '+rs(wage))}${ring('Active projects',ap,db.projects.length,ap+'/'+db.projects.length,'of all projects')}${ring('Active labour',act,db.workers.length,act+'/'+db.workers.length,'of registered workers')}</div>`})()+stats([['Registered labour',db.workers.length],['Active labour',act],['Active projects',db.projects.filter(p=>p.status==='Active').length],['Present today',here],['Absent today',day(today).getUTCDay()===5?'Friday off':Math.max(act-here,0)],['This week’s wages',rs(payroll(weekOf(today)).reduce((s,r)=>s+r.wage,0))],['Unpaid to labour',rs(owed())]])+
+ `<div class="cols"><section class="card"><h2>Present today by project</h2>${bars(db.projects.filter(p=>p.status==='Active').map(p=>[esc(p.name),Object.values(t).filter(m=>m.p===p.id).length]),v=>v)}</section><section class="card"><h2>This week’s cost by day</h2>${bars(days(weekOf(today)).map((d,i)=>[['Sat','Sun','Mon','Tue','Wed','Thu'][i],Object.values(db.att[d]||{}).reduce((s,m)=>s+m.rate,0)]),rs)}</section><section class="card"><h2>Active labour by category</h2>${bars(CATS.map(c=>[c,db.workers.filter(w=>w.active&&w.cat===c).length]),v=>v)}</section><section class="card"><h2>Recent activity</h2>${(db.act||[]).slice(-6).reverse().map(x=>`<p>${esc(x)}</p>`).join('')||'<p class="mute">New entries appear here.</p>'}</section></div>`+
+ `<h2>Backup</h2><p class="mute">Data is stored only in this browser. Copy the backup text somewhere safe, or paste one here to restore it.</p><textarea id="bk" aria-label="Backup text"></textarea><div class="row"><button data-a="backup">Show backup</button><button data-a="restore">Restore from text</button></div>`},
+Labour(){return `<div class="row"><input id="wn" placeholder="Full name"><input id="wm" placeholder="Mobile (optional)"><select id="wc">${opts(CATS.map(c=>[c,c]))}</select><input id="wr" type="number" min="1" placeholder="Daily rate (Rs.)"><button class="on" data-a="addW">Register worker</button></div>`+
+ table(['ID','Name','Mobile','Category','Daily rate','Registered','Status'],db.workers.map(w=>`<tr><td>L-${w.id}</td><td>${esc(w.name)}</td><td>${esc(w.mobile)}</td><td>${w.cat}</td><td><input type="number" min="1" data-rate="${w.id}" value="${w.rate}" aria-label="Daily rate"></td><td>${w.reg}</td><td><button data-a="toggle" data-i="${w.id}">${w.active?'Active':'Inactive'}</button></td></tr>`))},
+Projects(){return `<div class="row"><input id="pn" placeholder="Project name"><input id="pc" placeholder="Investor / client"><input id="pl" placeholder="Location"><input id="pd" placeholder="Description"><label>Start <input id="ps" type="date" value="${today}"></label><button class="on" data-a="addP">Add project</button></div><p class="mute">Open a project to manage its labour.</p><div class="cols">`+
+ (db.projects.map(p=>`<button class="project" data-a="open" data-i="${p.id}"><b>${esc(p.name)}</b><span class="mute">${esc(p.loc||'No location')}<br>${p.status}, ${Object.values(db.att[today]||{}).filter(m=>m.p===p.id).length} present today</span></button>`).join('')||'<p>No projects yet. Add your first one above.</p>')+'</div>'},
+Site(){const p=P(+proj),a=db.att[date]||{},fri=day(date).getUTCDay()===5,lock=db.closed[weekOf(date)],off=fri||lock||p.status!=='Active';
+ const free=db.workers.filter(w=>a[w.id]?a[w.id].p===p.id:w.active),away=Object.values(a).filter(m=>m.p!==p.id).length;
+ const list=free.filter(w=>(!cat||w.cat===cat)&&(w.name+' L-'+w.id).toLowerCase().includes(q.toLowerCase()));
+ const mine=Object.values(a).filter(m=>m.p===p.id);let total=0;for(const d in db.att)for(const m of Object.values(db.att[d]))if(m.p===p.id)total+=m.rate;
+ return `<div class="row"><button data-a="tab" data-i="Projects">Back to projects</button><select data-status="${p.id}" aria-label="Project status">${opts(['Active','Completed','On Hold'].map(x=>[x,x]),p.status)}</select></div><p class="mute">${esc([p.client,p.loc,p.desc].filter(Boolean).join(', '))}</p>`+
+ stats([['Present',mine.length],['Cost for this day',rs(mine.reduce((t,m)=>t+m.rate,0))],['Total project cost',rs(total)]])+
+ `<div class="row"><input id="date" type="date" max="${today}" value="${date}" aria-label="Date"><input id="q" placeholder="Search name or ID" value="${esc(q)}"><select id="cat" aria-label="Category">${opts([['','All categories'],...CATS.map(c=>[c,c])],cat)}</select></div>`+
+ (fri?'<p>Friday is the weekly holiday.</p>':lock?'<p>This week is closed. Reopen it under Payroll to make changes.</p>':p.status!=='Active'?'<p>Set the project to Active to mark attendance.</p>':'')+
+ (away?`<p class="mute">${away} worker(s) present at other sites on this date are not listed.</p>`:'')+
+ table(['Worker','Category','Daily rate','Attendance'],list.map(w=>{const m=a[w.id];return `<tr class="${m?'p':''}"><td>${esc(w.name)} <span class="mute">L-${w.id}</span></td><td>${w.cat}</td><td>${rs(m?m.rate:w.rate)}</td><td><button class="${m?'on':''}" data-a="mark" data-i="${w.id}" ${off?'disabled':''}>${armed==w.id?'Tap again to remove':m?'Present':'Mark present'}</button></td></tr>`}))},
+Payroll(){const rows=payroll(week),lock=db.closed[week],by={};days(week).forEach(d=>Object.values(db.att[d]||{}).forEach(m=>by[m.p]=(by[m.p]||0)+m.rate));
+ const sum=k=>rows.reduce((t,r)=>t+r[k],0),wage=sum('wage'),done=rows.reduce((t,r)=>t+Math.min(r.wage,r.advance+r.paid),0),due=rows.reduce((t,r)=>t+Math.max(r.due,0),0);
+ return `<div class="row"><button data-a="week" data-i="-7">Previous week</button><button data-a="week" data-i="7">Next week</button><button class="on" data-a="close">${lock?'Reopen week':'Close week'}</button></div><h2>${week} to ${add(week,5)}${lock?' (closed)':''}</h2>
+ <div class="payhead">${ring('Paid this week',done,wage,(wage?Math.round(done/wage*100):0)+'%',rs(done)+' of '+rs(wage))}`+stats([['Total wages',rs(wage)],['Advances',rs(sum('advance'))],['Wage payments',rs(sum('paid'))],['Still to pay',rs(due)]])+`</div><div class="cols">`+
+ (rows.map(r=>{const st=r.due<0?'Advance extra':!r.wage?'No work':!r.due?'Paid':r.advance+r.paid?'Part paid':'Unpaid';return `<section class="card"><div class="top"><div><b>${esc(r.w.name)}</b><br><span class="mute">${r.w.cat}, ${rs(r.w.rate)} a day</span></div><span class="badge ${st.split(' ')[0]}">${st}</span></div>
+ <div class="week">${r.marks.map((m,i)=>`<span class="${m?'y':''}" title="${m?esc(P(m.p).name):'Not marked'}">${['Sat','Sun','Mon','Tue','Wed','Thu'][i]}</span>`).join('')}</div>
+ <dl><dt>Wages (${r.present} days)</dt><dd>${rs(r.wage)}</dd><dt>Advance</dt><dd>${rs(r.advance)}</dd><dt>Paid</dt><dd>${rs(r.paid)}</dd><dt><b>Remaining</b></dt><dd><b>${rs(r.due)}</b></dd></dl></section>`}).join('')||'<p>No workers yet.</p>')+'</div><h2>Cost by project</h2>'+
+ table(['Project','Week’s labour cost'],Object.entries(by).map(([p,v])=>`<tr><td>${esc(P(+p).name)}</td><td>${rs(v)}</td></tr>`))+range()},
+Audit(){return `<div class="row"><input id="aq" placeholder="Search by name, project or action, then press Enter" value="${esc(aq)}" size="44"></div>`+auditRows()},
+Payments(){return `<div class="row"><select id="yw" aria-label="Worker">${opts(db.workers.map(w=>[w.id,esc(w.name)+' L-'+w.id]))}</select><select id="yt" aria-label="Type">${opts([['Wage','Wage payment'],['Advance','Advance']])}</select><input id="ya" type="number" min="1" placeholder="Amount (Rs.)"><label>Date <input id="yd" type="date" value="${today}"></label><button class="on" data-a="pay">Record payment</button></div>`+
+ table(['Date','Worker','Type','Amount','Week starting'],[...db.pays].reverse().map(p=>`<tr><td>${p.date}</td><td>${esc(W(p.w).name)}</td><td>${p.type}</td><td>${rs(p.amt)}</td><td>${p.week}</td></tr>`))}
+};
+function draw(){$('title').textContent=tab==='Home'?'Dashboard':tab==='Audit'?'Audit logs':tab==='Site'?P(+proj).name:tab;$('nav').innerHTML=Object.keys(views).filter(t=>t!=='Site').map(t=>`<button class="${t===tab||(tab==='Site'&&t==='Projects')?'on':''}" data-a="tab" data-i="${t}">${t==='Audit'?'Audit logs':t}</button>`).join('');$('app').innerHTML=views[tab]()}
+const note=x=>{audit(x);(db.act||(db.act=[])).push(x);db.act=db.act.slice(-20)};
+const val=i=>$(i).value.trim(),next=a=>a.reduce((m,x)=>Math.max(m,x.id),0)+1;
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,i=b.dataset.i;say('');
+ if(a!=='mark')armed='';
+ if(a==='tab')tab=i;
+ if(a==='open'){proj=+i;tab='Site';date=today;q='';cat=''}
+ if(a==='addW'){const rate=+val('wr');if(!val('wn')||!(rate>0))return say('Enter a name and a daily rate.');db.workers.push({id:next(db.workers),name:val('wn'),mobile:val('wm'),cat:val('wc'),rate,reg:today,active:true});note('Registered '+val('wn'))}
+ if(a==='toggle'){const w=W(+i);w.active=!w.active;audit(w.name+' set to '+(w.active?'Active':'Inactive'))}
+ if(a==='addP'){if(!val('pn'))return say('Enter a project name.');db.projects.push({id:next(db.projects),name:val('pn'),client:val('pc'),loc:val('pl'),desc:val('pd'),start:val('ps'),status:'Active'});note('Created project '+val('pn'))}
+ if(a==='mark'){if(P(+proj).status!=='Active'||db.closed[weekOf(date)]||day(date).getUTCDay()===5||date>today)return;const d=db.att[date]||(db.att[date]={}),w=W(+i);
+  if(!d[i]){d[i]={p:+proj,rate:w.rate};armed='';note(w.name+' marked present on '+date)}else if(d[i].p==proj){if(armed==i){delete d[i];armed='';audit('Attendance removed for '+w.name+' on '+date)}else armed=i}}
+ if(a==='week')week=add(week,+i);
+ if(a==='close'){db.closed[week]=!db.closed[week];audit('Week of '+week+(db.closed[week]?' closed':' reopened'));db.log.push(`${new Date().toLocaleString()}: week of ${week} ${db.closed[week]?'closed':'reopened'}`)}
+ if(a==='pay'){const amt=+val('ya');if(!val('yw')||!(amt>0)||!val('yd'))return say('Choose a worker and enter an amount and date.');db.pays.push({w:+val('yw'),type:val('yt'),amt,date:val('yd'),week:weekOf(val('yd'))});note(val('yt')+' of '+rs(amt)+' for '+W(+val('yw')).name)}
+ if(a==='backup'){$('bk').value=JSON.stringify(db);$('bk').select();return}
+ if(a==='restore'){try{const x=JSON.parse(val('bk'));if(!Array.isArray(x.workers)||!x.att)throw 0;db=x;audit('Data restored from backup')}catch(e){return say('That is not a valid backup.')}}
+ save();draw()});
+document.addEventListener('change',e=>{const t=e.target;armed='';
+ if(t.id==='aq')aq=t.value;else if(t.id==='from'&&t.value)from=t.value;else if(t.id==='to'&&t.value)to=t.value;else if(t.id==='proj')proj=t.value;else if(t.id==='date')date=t.value>today||!t.value?today:t.value;else if(t.id==='q')q=t.value;else if(t.id==='cat')cat=t.value;
+ else if(t.dataset.rate){if(+t.value>0){const w=W(+t.dataset.rate);audit(w.name+' daily rate changed from '+rs(w.rate)+' to '+rs(+t.value));w.rate=+t.value}}
+ else if(t.dataset.status){const p=P(+t.dataset.status);audit(p.name+' status changed to '+t.value);p.status=t.value}else return;
+ save();setTimeout(draw)});
+draw();
